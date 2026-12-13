@@ -11,9 +11,11 @@ from firmennamecheck.http_client import HttpClient, HttpsOnlyRedirectHandler, So
 from firmennamecheck.model import Hit, NameReport, SourceResult, Status, summarize_availability
 from firmennamecheck.online import AppStoreSource, app_title_status
 from firmennamecheck.output import to_html
+from firmennamecheck.phonetics import (cologne_code, sounds_alike, sounds_alike_but_spelled_differently,
+                                       spelling_variants)
 from firmennamecheck.registers import CommercialRegisterSource, SwissRegisterSource
 from firmennamecheck.runner import NameChecker
-from firmennamecheck.source import Source
+from firmennamecheck.source import Source, rank_hits
 from firmennamecheck.text import (clean, distinctive_words, domain_labels, match_status, normalize,
                                   parse_nice_classes, variant_labels)
 
@@ -83,6 +85,37 @@ class TextTest(unittest.TestCase):
         self.assertIs(app_title_status("Nordlicht", "Mein Nordlichtplaner"), Status.SIMILAR)
 
 
+class PhoneticsTest(unittest.TestCase):
+    """Kölner Phonetik, Klangvergleich und Schreibvarianten."""
+
+    def test_cologne_code_matches_reference_values(self) -> None:
+        for word, expected in (("Müller-Lüdenscheidt", "65752682"), ("Wikipedia", "3412"),
+                               ("Breschnew", "17863"), ("Meier", "67"), ("Mayr", "67"), ("Xaver", "4837")):
+            with self.subTest(word=word):
+                self.assertEqual(cologne_code(word), expected)
+
+    def test_sounds_alike(self) -> None:
+        self.assertTrue(sounds_alike("Fischer", "Vischer Bau GmbH"))
+        self.assertTrue(sounds_alike("Lynx", "Links Media"))
+        self.assertFalse(sounds_alike("Kiezwerk", "Nordlicht"))
+        self.assertFalse(sounds_alike("Meier", "Mayr"), "zu kurze Codes sagen nichts aus")
+
+    def test_sound_alike_marker_only_for_different_spelling(self) -> None:
+        self.assertTrue(sounds_alike_but_spelled_differently("Lynx", "Links Media"))
+        self.assertFalse(sounds_alike_but_spelled_differently("Lynx", "Lynx Media GmbH"))
+
+    def test_spelling_variants(self) -> None:
+        self.assertEqual(spelling_variants("Lynx"), ["Linx", "Lynks"])
+        self.assertEqual(spelling_variants("Nordlicht Labs"), ["Nordlycht Labs"])
+        self.assertNotIn("Lynx", spelling_variants("Lynx"))
+
+    def test_rank_hits_puts_exact_then_sound_alike_first(self) -> None:
+        other = Hit("Andere GmbH", Status.SIMILAR)
+        alike = Hit("Vischer Bau", Status.SIMILAR, sounds_alike=True)
+        exact = Hit("Fischer", Status.TAKEN)
+        self.assertEqual(rank_hits([other, alike, exact]), [exact, alike, other])
+
+
 class VerdictTest(unittest.TestCase):
     """Gesamturteil und Zusammenfassung: nie fälschlich grün."""
 
@@ -127,7 +160,8 @@ class SecurityTest(unittest.TestCase):
     """Schutz vor eingeschleusten Inhalten und unsicheren Verbindungen."""
 
     def test_html_report_escapes_everything(self) -> None:
-        result = SourceResult("X", Status.FREE, "<b>", "javascript:alert(1)", (Hit("<script>", Status.FREE, "'\""),))
+        result = SourceResult("X", Status.FREE, "<b>", "javascript:alert(1)",
+                              (Hit("<script>", Status.FREE, "'\"", sounds_alike=True),))
         report = NameReport("<img src=x onerror=alert(1)>", (result,), {"a": "https://example.org/?q=<x>"})
         page = to_html([report])
         for forbidden in ("<img src=x", "<script>", "javascript:", "<b>", "<x>"):
@@ -159,11 +193,13 @@ class CommandLineTest(unittest.TestCase):
                 parse_invocation(arguments)
 
     def test_valid_arguments(self) -> None:
-        invocation = parse_invocation(["Nordlicht", "--klassen", "9,42", "--suffix=-app", "--tlds", ".de,com"])
+        invocation = parse_invocation(["Nordlicht", "--klassen", "9,42", "--suffix=-app", "--tlds", ".de,com",
+                                       "--varianten"])
         self.assertEqual(invocation.names, ("Nordlicht",))
         self.assertEqual(invocation.settings.nice_classes, frozenset({9, 42}))
         self.assertEqual(invocation.settings.suffixes, ("-app",))
         self.assertEqual(invocation.settings.tlds, ("de", "com"))
+        self.assertTrue(invocation.settings.check_spelling_variants)
 
 
 if __name__ == "__main__":

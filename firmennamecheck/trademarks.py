@@ -12,7 +12,8 @@ from typing import Final, override
 
 from firmennamecheck.http_client import HttpClient, SourceUnavailableError, expect_ok, safe_url
 from firmennamecheck.model import Hit, SourceResult, Status
-from firmennamecheck.source import SOURCE_FAILURES, Source
+from firmennamecheck.phonetics import sounds_alike, sounds_alike_but_spelled_differently
+from firmennamecheck.source import SOURCE_FAILURES, Source, rank_hits
 from firmennamecheck.text import clean, distinctive_words, normalize, parse_nice_classes
 
 DPMA_BASE: Final = "https://register.dpma.de/DPMAregister/"
@@ -32,7 +33,17 @@ _CLASS_FIELD: Final = re.compile(r'data-th="Feld">KL</td>\s*<td data-th="Inhalt"
 
 
 @dataclass(frozen=True)
-class _Mark:
+class Mark:
+    """Eine Marke aus der DPMA-Trefferliste.
+
+    Attributes:
+        wording: Wortlaut der Marke, bei Bildmarken der Wortbestandteil.
+        active: Ob die Marke noch gilt (nicht gelöscht, zurückgewiesen o. Ä.).
+        info: Bestand, Registernummer und Aktenzustand als Text.
+        detail_url: Adresse der Registerauskunft, leer wenn keine sichere Adresse vorliegt.
+        nice_classes: Nizza-Klassen, None wenn sie nicht abgefragt wurden oder unbekannt sind.
+    """
+
     wording: str
     active: bool
     info: str
@@ -41,16 +52,24 @@ class _Mark:
 
 
 @dataclass(frozen=True)
-class _Search:
+class MarkSearch:
+    """Ergebnis einer DPMA-Schnellsuche.
+
+    Attributes:
+        total: Trefferzahl laut DPMA, auch wenn nicht alle gelesen wurden.
+        url: Adresse der Trefferliste zum Selbst-Nachschauen.
+        marks: Die gelesenen Marken der ersten Trefferseite.
+    """
+
     total: int
     url: str
-    marks: tuple[_Mark, ...]
+    marks: tuple[Mark, ...]
 
 
 @dataclass(frozen=True)
 class _WordFinding:
     word: str
-    marks: tuple[_Mark, ...]
+    marks: tuple[Mark, ...]
     failed: bool
 
 
@@ -87,34 +106,22 @@ class TrademarkSource(Source):
     def _lookup(self, name: str) -> SourceResult:
         client = HttpClient()
         search = self._search(client, name)
-        exact = [mark for mark in search.marks if mark.active and _same(mark.wording, name)]
+        exact = [mark for mark in search.marks if mark.active and is_same_wording(mark.wording, name)]
         if exact:
             return self._exact_result(name, search, exact)
         return self._partial_result(name, search, self._word_findings(client, name))
 
-    def _search(self, client: HttpClient, query: str) -> _Search:
-        response = expect_ok(client.get(DPMA_BASE + "smartsearch?queryString=" + urllib.parse.quote(query, safe="")),
-                             "DPMA-Schnellsuche")
-        data = json.loads(response.body)
-        if data.get("marErrors"):
-            raise SourceUnavailableError(f"DPMA meldet einen Fehler: {clean(str(data['marErrors']))}")
-        total = int(data["marHits"])
-        url = safe_url(urllib.parse.urljoin(DPMA_BASE, str(data.get("marLink") or "")), DPMA_BASE) or DPMA_SEARCH_PAGE
-        if total == 0:
-            return _Search(0, url, ())
-        page = expect_ok(client.get(url), "DPMA-Trefferliste").body
-        marks = [mark for mark in map(_parse_row, _RESULT_ROW.findall(page)) if mark]
-        if 'id="trefferliste"' not in page or not marks:
-            raise SourceUnavailableError(f"DPMA-Trefferliste mit {total} Treffern erwartet, Liste aber nicht lesbar")
-        return _Search(total, url, tuple(self._with_classes(client, marks, query)))
+    def _search(self, client: HttpClient, query: str) -> MarkSearch:
+        search = search_marks(client, query)
+        return replace(search, marks=tuple(self._with_classes(client, search.marks, query)))
 
-    def _with_classes(self, client: HttpClient, marks: Sequence[_Mark], query: str) -> list[_Mark]:
+    def _with_classes(self, client: HttpClient, marks: Sequence[Mark], query: str) -> list[Mark]:
         if not self._nice_classes:
             return list(marks)
         lookups_left = MAX_CLASS_LOOKUPS_PER_SEARCH
         completed = []
         for mark in marks:
-            if lookups_left and mark.active and mark.detail_url and _same(mark.wording, query):
+            if lookups_left and mark.active and mark.detail_url and is_same_wording(mark.wording, query):
                 lookups_left -= 1
                 time.sleep(FOLLOW_UP_DELAY_SECONDS)
                 completed.append(replace(mark, nice_classes=_fetch_nice_classes(client, mark.detail_url)))
@@ -131,13 +138,13 @@ class TrademarkSource(Source):
             except SOURCE_FAILURES:
                 findings.append(_WordFinding(word, (), failed=True))
                 continue
-            same_word = tuple(mark for mark in marks if mark.active and _same(mark.wording, word))
+            same_word = tuple(mark for mark in marks if mark.active and is_same_wording(mark.wording, word))
             findings.append(_WordFinding(word, same_word, failed=False))
         return findings
 
-    def _exact_result(self, name: str, search: _Search, exact: Sequence[_Mark]) -> SourceResult:
-        related = [Hit(mark.wording, Status.SIMILAR, mark.info) for mark in search.marks
-                   if mark not in exact and _contains(mark.wording, name)]
+    def _exact_result(self, name: str, search: MarkSearch, exact: Sequence[Mark]) -> SourceResult:
+        related = rank_hits([_related_hit(name, mark) for mark in search.marks
+                             if mark not in exact and _relates(mark.wording, name)])
         count_note = _count_note(search, len(search.marks))
         blocking = [mark for mark in exact if self._may_conflict(mark)]
         exact_hits = [Hit(mark.wording, Status.TAKEN if mark in blocking else Status.SIMILAR,
@@ -153,11 +160,11 @@ class TrademarkSource(Source):
         return self._result(Status.SIMILAR, f"{len(exact)} aktive Marke(n) mit genau diesem Namen, aber nicht in "
                             f"Klasse {classes} · {count_note}", search.url, hits)
 
-    def _partial_result(self, name: str, search: _Search, findings: Sequence[_WordFinding]) -> SourceResult:
-        relevant = [mark for mark in search.marks if _contains(mark.wording, name)]
+    def _partial_result(self, name: str, search: MarkSearch, findings: Sequence[_WordFinding]) -> SourceResult:
+        relevant = [mark for mark in search.marks if _relates(mark.wording, name)]
         word_hits = [Hit(mark.wording, Status.SIMILAR, f"Wortbestandteil „{finding.word}“ · {mark.info}"
                          + self._class_note(mark)) for finding in findings for mark in finding.marks]
-        hits = word_hits + [Hit(mark.wording, Status.SIMILAR, mark.info) for mark in relevant]
+        hits = word_hits + rank_hits([_related_hit(name, mark) for mark in relevant])
         unchecked = search.total - len(search.marks)
         if unchecked > 0:
             hits.append(Hit(f"{unchecked} Treffer nicht automatisch geprüft – bitte Liste öffnen", Status.SIMILAR))
@@ -166,7 +173,7 @@ class TrademarkSource(Source):
             return self._result(Status.UNKNOWN, summary, search.url)
         return self._result(Status.SIMILAR if hits else Status.FREE, summary, search.url, hits)
 
-    def _partial_summary(self, search: _Search, relevant: Sequence[_Mark],
+    def _partial_summary(self, search: MarkSearch, relevant: Sequence[Mark],
                          findings: Sequence[_WordFinding]) -> list[str]:
         parts = [_whole_name_note(search, len(relevant))]
         found_words = [finding for finding in findings if finding.marks]
@@ -184,14 +191,14 @@ class TrademarkSource(Source):
         in_own_classes = sum(1 for mark in finding.marks if mark.nice_classes and self._shares_class(mark))
         return f"{len(finding.marks)}×, {in_own_classes} in euren Klassen"
 
-    def _may_conflict(self, mark: _Mark) -> bool:
+    def _may_conflict(self, mark: Mark) -> bool:
         # Unbekannte Klassen zählen vorsichtshalber als Konflikt, damit nichts fälschlich grün wird.
         return mark.nice_classes is None or self._shares_class(mark)
 
-    def _shares_class(self, mark: _Mark) -> bool:
+    def _shares_class(self, mark: Mark) -> bool:
         return bool(set(mark.nice_classes or ()) & self._nice_classes)
 
-    def _class_note(self, mark: _Mark) -> str:
+    def _class_note(self, mark: Mark) -> str:
         if not self._nice_classes or mark.nice_classes is None:
             return ""
         shared = sorted(set(mark.nice_classes) & self._nice_classes)
@@ -200,7 +207,53 @@ class TrademarkSource(Source):
         return f" · Kl. {listed}{warning}"
 
 
-def _parse_row(row: str) -> _Mark | None:
+def search_marks(client: HttpClient, query: str) -> MarkSearch:
+    """Fragt die DPMA-Schnellsuche ab und liest die erste Trefferseite.
+
+    Schickt zwei Anfragen ans DPMA: die Suche und die Trefferliste.
+
+    Args:
+        client: Client mit eigener Sitzung; die Trefferliste hängt an dessen Cookies.
+        query: Suchbegriff.
+
+    Returns:
+        Trefferzahl, Link und die gelesenen Marken; ohne Treffer eine leere Liste.
+
+    Raises:
+        SourceUnavailableError: Wenn das DPMA einen Fehler meldet oder die Trefferliste nicht lesbar ist.
+        OSError: Bei Netzwerkfehlern.
+        ValueError: Bei einer Antwort, die kein gültiges JSON ist.
+    """
+    response = expect_ok(client.get(DPMA_BASE + "smartsearch?queryString=" + urllib.parse.quote(query, safe="")),
+                         "DPMA-Schnellsuche")
+    data = json.loads(response.body)
+    if data.get("marErrors"):
+        raise SourceUnavailableError(f"DPMA meldet einen Fehler: {clean(str(data['marErrors']))}")
+    total = int(data["marHits"])
+    url = safe_url(urllib.parse.urljoin(DPMA_BASE, str(data.get("marLink") or "")), DPMA_BASE) or DPMA_SEARCH_PAGE
+    if total == 0:
+        return MarkSearch(0, url, ())
+    page = expect_ok(client.get(url), "DPMA-Trefferliste").body
+    marks = [mark for mark in map(_parse_row, _RESULT_ROW.findall(page)) if mark]
+    if 'id="trefferliste"' not in page or not marks:
+        raise SourceUnavailableError(f"DPMA-Trefferliste mit {total} Treffern erwartet, Liste aber nicht lesbar")
+    return MarkSearch(total, url, tuple(marks))
+
+
+def is_same_wording(wording: str, name: str) -> bool:
+    """Prüft, ob der Wortlaut einer Marke dem Namen entspricht (ohne Rechtsform, Umlaute, Sonderzeichen).
+
+    Args:
+        wording: Wortlaut der Marke.
+        name: Gesuchter Name.
+
+    Returns:
+        True bei gleicher Vergleichsform.
+    """
+    return normalize(wording) == normalize(name)
+
+
+def _parse_row(row: str) -> Mark | None:
     raw_cells = dict(_CELL.findall(row))
     cells = {column: clean(content) for column, content in raw_cells.items()}
     wording = cells.get("Markendarstellung", "")
@@ -214,7 +267,7 @@ def _parse_row(row: str) -> _Mark | None:
     detail_url = safe_url(urllib.parse.urljoin(DPMA_BASE + "marke/", html.unescape(link.group(1))), DPMA_BASE) \
         if link else ""
     info = f"{cells.get('Datenbestand', '')} {cells.get('Aktenzeichen/Registernummer', '')} – {state}"
-    return _Mark(wording, not any(word in state.casefold() for word in _INACTIVE_STATES), info, detail_url)
+    return Mark(wording, not any(word in state.casefold() for word in _INACTIVE_STATES), info, detail_url)
 
 
 def _fetch_nice_classes(client: HttpClient, detail_url: str) -> tuple[int, ...] | None:
@@ -227,24 +280,24 @@ def _fetch_nice_classes(client: HttpClient, detail_url: str) -> tuple[int, ...] 
     return tuple(parse_nice_classes(clean(class_field.group(1)))) if class_field else None
 
 
-def _same(wording: str, name: str) -> bool:
-    return normalize(wording) == normalize(name)
-
-
-def _contains(wording: str, name: str) -> bool:
+def _relates(wording: str, name: str) -> bool:
     name_form = normalize(name)
-    return bool(name_form) and name_form in normalize(wording)
+    return (bool(name_form) and name_form in normalize(wording)) or sounds_alike(name, wording)
 
 
-def _count_note(search: _Search, checked: int) -> str:
+def _related_hit(name: str, mark: Mark) -> Hit:
+    return Hit(mark.wording, Status.SIMILAR, mark.info, sounds_alike_but_spelled_differently(name, mark.wording))
+
+
+def _count_note(search: MarkSearch, checked: int) -> str:
     return f"{search.total} Treffer" + (f" (erste {checked} geprüft)" if search.total > checked else "")
 
 
-def _whole_name_note(search: _Search, relevant_count: int) -> str:
+def _whole_name_note(search: MarkSearch, relevant_count: int) -> str:
     if not search.total:
         return "keine Marke für den ganzen Namen"
-    note = (f"keine exakte aktive Marke · {relevant_count} Marke(n) enthalten den Namen" if relevant_count
-            else "keine Marke enthält den Namen")
+    note = (f"keine exakte aktive Marke · {relevant_count} Marke(n) enthalten den Namen oder klingen ähnlich"
+            if relevant_count else "keine Marke enthält den Namen oder klingt ähnlich")
     other = search.total - relevant_count
     if other > 0:
         note += f" · {other} weitere Treffer nur in anderen Feldern (z. B. Inhaber, Waren)"

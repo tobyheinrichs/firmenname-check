@@ -108,7 +108,8 @@ def parse_invocation(arguments: Sequence[str] | None = None) -> Invocation:
     try:
         names = _collect_names(parsed.names, parsed.file)
         settings = CheckSettings(_parse_tlds(parsed.tlds), _parse_affixes(parsed.prefix, "--prefix"),
-                                 _parse_affixes(parsed.suffix, "--suffix"), _parse_nice_classes(parsed.nice_classes))
+                                 _parse_affixes(parsed.suffix, "--suffix"), _parse_nice_classes(parsed.nice_classes),
+                                 parsed.spelling_variants)
     except (ValueError, OSError) as problem:
         parser.error(str(problem))
     return Invocation(names, settings, parsed.json, Path(parsed.html) if parsed.html else None, parsed.hits)
@@ -140,6 +141,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--klassen", dest="nice_classes", default="",
                         help="Eure Nizza-Klassen, z. B. 9,37,42: gleichnamige Marken in anderen Klassen "
                              "zählen dann nur als ‚prüfen‘")
+    parser.add_argument("--varianten", dest="spelling_variants", action="store_true",
+                        help="Ähnlich geschriebene Varianten (z. B. y↔i, z↔c) zusätzlich im Markenregister suchen")
     parser.add_argument("--json", action="store_true", help="JSON auf die Standardausgabe schreiben")
     parser.add_argument("--html", metavar="DATEI", help="HTML-Bericht in diese Datei schreiben")
     parser.add_argument("--hits", type=int, default=DEFAULT_SHOWN_HITS,

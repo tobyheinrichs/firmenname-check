@@ -9,6 +9,7 @@ from typing import Final
 
 from firmennamecheck.http_client import SourceUnavailableError
 from firmennamecheck.model import Hit, SourceResult, Status
+from firmennamecheck.phonetics import sounds_alike_but_spelled_differently
 from firmennamecheck.text import clean, match_status
 
 MAX_ERROR_LENGTH: Final = 80
@@ -88,8 +89,9 @@ class Source(ABC):
 
         Returns:
             TAKEN bei mindestens einem exakten Treffer, FREE ohne Funde, sonst SIMILAR.
+            Exakte Treffer stehen vorn, danach ähnlich klingende.
         """
-        ranked = sorted(hits, key=lambda hit: hit.status is not Status.TAKEN)
+        ranked = rank_hits(hits)
         exact_count = sum(1 for hit in ranked if hit.status is Status.TAKEN)
         if not ranked:
             return self._result(Status.FREE, "nichts gefunden", url)
@@ -111,6 +113,18 @@ def describe_failure(failure: BaseException) -> str:
     return clean(f"{type(failure).__name__}: {reason}")[:MAX_ERROR_LENGTH]
 
 
+def rank_hits(hits: Sequence[Hit]) -> list[Hit]:
+    """Sortiert Funde nach Wichtigkeit: exakte Treffer, dann ähnlich klingende, dann der Rest.
+
+    Args:
+        hits: Die Funde in beliebiger Reihenfolge.
+
+    Returns:
+        Eine neue, sortierte Liste; bei gleicher Wichtigkeit bleibt die ursprüngliche Reihenfolge.
+    """
+    return sorted(hits, key=lambda hit: (hit.status is not Status.TAKEN, not hit.sounds_alike))
+
+
 def named_hit(query: str, title: str, detail: str, active: bool = True) -> Hit:
     """Baut einen Treffer und bewertet ihn gegen den gesuchten Namen.
 
@@ -121,8 +135,10 @@ def named_hit(query: str, title: str, detail: str, active: bool = True) -> Hit:
         active: Ob der Eintrag noch gilt; gelöschte Einträge zählen höchstens als ähnlich.
 
     Returns:
-        Einen Treffer mit Status TAKEN bei exakter, aktiver Übereinstimmung, sonst SIMILAR.
+        Einen Treffer mit Status TAKEN bei exakter, aktiver Übereinstimmung, sonst SIMILAR,
+        und markiert, ob er ähnlich klingt.
     """
     cleaned_title = clean(title)
     status = match_status(query, cleaned_title) if active else Status.SIMILAR
-    return Hit(cleaned_title, status, clean(detail))
+    is_sound_alike = status is not Status.TAKEN and sounds_alike_but_spelled_differently(query, cleaned_title)
+    return Hit(cleaned_title, status, clean(detail), is_sound_alike)

@@ -45,11 +45,13 @@ class Hit:
         title: Gefundener Name, bereits von Steuerzeichen bereinigt.
         status: Wie stark der Fund dem gesuchten Namen im Weg steht.
         detail: Zusatzangaben wie Registernummer, Sitz oder Markenklassen.
+        sounds_alike: Ob der Fund laut Kölner Phonetik ähnlich klingt wie der gesuchte Name.
     """
 
     title: str
     status: Status
     detail: str = ""
+    sounds_alike: bool = False
 
 
 @dataclass(frozen=True)

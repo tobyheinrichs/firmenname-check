@@ -6,12 +6,14 @@ import re
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Final, override
 
 from firmennamecheck.http_client import HTTP_NOT_FOUND, HttpClient, expect_ok
 from firmennamecheck.model import Hit, SourceResult, Status, summarize_availability
-from firmennamecheck.source import SOURCE_FAILURES, Source, describe_failure, named_hit
+from firmennamecheck.phonetics import sounds_alike
+from firmennamecheck.source import SOURCE_FAILURES, Source, describe_failure, named_hit, rank_hits
 from firmennamecheck.text import clean, domain_labels, normalize
 
 DEFAULT_TLDS: Final = ("de", "com", "eu", "at", "ch", "io", "energy")
@@ -123,9 +125,9 @@ class AppStoreSource(Source):
         query = urllib.parse.quote(name, safe="")
         url = f"https://itunes.apple.com/search?term={query}&entity=software&country=de&limit={APP_STORE_RESULT_LIMIT}"
         apps = json.loads(expect_ok(HttpClient().get(url), "App-Store-Suche").body).get("results") or []
-        # Apple liefert auch thematisch verwandte Apps; nur Titel, die den Namen enthalten, zählen.
-        titled = [app for app in apps if normalize(name) in normalize(clean(str(app.get("trackName", ""))))]
-        hits = sorted((_app_hit(name, app) for app in titled), key=lambda hit: hit.status is not Status.TAKEN)
+        # Apple liefert auch thematisch verwandte Apps; nur Titel, die den Namen enthalten oder so klingen, zählen.
+        titled = [app for app in apps if _mentions_name(name, clean(str(app.get("trackName", ""))))]
+        hits = rank_hits([_app_hit(name, app) for app in titled])
         exact_count = sum(1 for hit in hits if hit.status is Status.TAKEN)
         if not hits:
             return self._result(Status.FREE, "keine App mit diesem Namen", self.link_for(name))
@@ -205,6 +207,11 @@ def _github_login(name: str) -> str:
     return labels[0][:MAX_GITHUB_LOGIN_LENGTH] if labels else ""
 
 
+def _mentions_name(name: str, app_title: str) -> bool:
+    return normalize(name) in normalize(app_title) or sounds_alike(name, app_title)
+
+
 def _app_hit(name: str, app: Mapping[str, object]) -> Hit:
     hit = named_hit(name, str(app.get("trackName", "")), str(app.get("sellerName", "")))
-    return Hit(hit.title, app_title_status(name, hit.title), hit.detail)
+    status = app_title_status(name, hit.title)
+    return replace(hit, status=status, sounds_alike=hit.sounds_alike and status is not Status.TAKEN)

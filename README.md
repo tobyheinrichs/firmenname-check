@@ -44,6 +44,8 @@ So sieht das Ergebnis aus:
 | ✅ | **App Store** | Gibt es schon eine App mit dem Namen? |
 | 🔗 | North Data, TMview, WIPO, Google, Google Play, Instagram, TikTok, LinkedIn | Nur als Link zum Selbst-Nachschauen |
 
+**Klingt ähnlich:** Treffer, die anders geschrieben sind, aber ähnlich klingen (zum Beispiel „Links Media“ bei der Suche nach „Lynx“), werden mit **[klingt ähnlich]** markiert und nach oben sortiert. Grundlage ist die Kölner Phonetik.
+
 **Tipp:** Bei Namen aus mehreren Wörtern wird auch jedes prägende Wort einzeln im Markenregister gesucht. Denn eine Marke „Nordlicht“ kann auch „Nordlicht Labs“ im Weg stehen. Allgemeine Wörter wie *Labs*, *Studio* oder *Digital* werden dabei übersprungen.
 
 ---
@@ -67,6 +69,7 @@ Das Gesamturteil oben richtet sich nur nach **Marken- und Firmenregistern**. Dom
 |---|---|---|
 | `-f` | `-f namen.txt` | Namen aus einer Datei lesen, einer pro Zeile |
 | `--klassen` | `--klassen 9,37,42` | Deine Markenklassen. Gleichnamige Marken in anderen Klassen zählen dann nur als „prüfen“. |
+| `--varianten` | `--varianten` | Sucht zusätzlich ähnlich geschriebene Varianten im Markenregister, z. B. „Linx“ und „Lynks“ zu „Lynx“ |
 | `--prefix` | `--prefix get,try` | Domains wie `getname.de` mitprüfen |
 | `--suffix` | `--suffix=-app,hq` | Domains wie `name-app.de` mitprüfen. Das `=` ist nötig, wenn es mit `-` beginnt. |
 | `--tlds` | `--tlds de,com,shop` | Andere Domain-Endungen prüfen |
@@ -81,7 +84,7 @@ Ein Name dauert etwa 4 bis 8 Sekunden. Das Tool wartet absichtlich zwischen den 
 
 - **Keine Rechtsberatung.** „Frei“ heißt nur: In diesen Quellen wurde nichts gefunden. Vor einer Markenanmeldung lohnt sich eine professionelle Recherche.
 - **Nicht eingetragene Firmen** wie Freelancer, GbRs oder kleine Läden stehen in keinem Register. Wer einen Namen schon länger nutzt, hat trotzdem Rechte daran (§§ 5, 12 MarkenG). Deshalb lohnt sich der Google-Link.
-- **Ähnlich klingende Namen** findet das Tool nur zum Teil. Am besten schreibst du Varianten selbst auf (zum Beispiel *Nordlicht*, *Nortlicht*, *Nordlischt*) und prüfst alle zusammen.
+- **Ähnlich klingende Namen** findet das Tool nur zum Teil. Die Register suchen nach Text, nicht nach Klang. `--varianten` prüft typische andere Schreibweisen im Markenregister (nicht im Handelsregister, wegen dessen Limit). Die Lautmarkierung arbeitet mit deutscher Aussprache und passt bei englischen Kunstnamen schlechter. Eigene Varianten kannst du einfach als weitere Namen mitprüfen.
 - **Marken aus Österreich und der Schweiz** prüfst du am besten über den TMview-Link.
 - **Firmen aus Österreich:** Das Firmenbuch ist kostenpflichtig. Nutze den North-Data-Link.
 - **Bekannte Marken** sind auch außerhalb ihrer Klassen geschützt.
@@ -95,7 +98,7 @@ Das Tool hält sich an die Regeln der jeweiligen Quellen:
 | Quelle | Regel | So hält sich das Tool daran |
 |---|---|---|
 | Handelsregister | höchstens 60 Suchen pro Stunde | Suchen nacheinander mit Pause, höchstens 50 Namen pro Lauf |
-| DPMA | höchstens 5.000 Abrufe pro Tag | etwa 2 bis 30 Abrufe pro Name |
+| DPMA | höchstens 5.000 Abrufe pro Tag | etwa 2 bis 30 Abrufe pro Name, mit `--varianten` bis zu 12 mehr |
 | App Store | etwa 20 Suchen pro Minute | 3 Sekunden Pause zwischen den Suchen |
 | GitHub | 60 Abfragen pro Stunde ohne Login | eine Abfrage pro Name |
 
@@ -122,6 +125,8 @@ North Data, Google und Social Media werden absichtlich **nicht** automatisch abg
 | `firmennamecheck/source.py` | Grundlage aller Quellen, macht aus jeder Störung „unbekannt“ |
 | `firmennamecheck/trademarks.py` | Markenregister (DPMA) |
 | `firmennamecheck/registers.py` | Handelsregister und Zefix |
+| `firmennamecheck/variants.py` | Markensuche für Schreibvarianten |
+| `firmennamecheck/phonetics.py` | Klangvergleich (Kölner Phonetik) und Schreibvarianten |
 | `firmennamecheck/online.py` | Domains, GitHub, App Store und Links |
 | `firmennamecheck/output.py` | Ausgabe im Terminal, als HTML und als JSON |
 | `firmennamecheck/model.py` | Ergebnistypen und Ampelstatus |

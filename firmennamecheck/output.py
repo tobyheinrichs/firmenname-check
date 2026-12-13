@@ -13,6 +13,7 @@ from firmennamecheck.text import clean
 DISCLAIMER: Final = "Keine Rechtsberatung. „Frei“ heißt nur: in diesen Quellen nichts gefunden."
 MAX_HTML_HITS: Final = 25
 _ANSI_RESET: Final = "\033[0m"
+SOUND_ALIKE_MARK: Final = "klingt ähnlich"
 _SECURE_SCHEME: Final = "https://"
 _HTML_HEAD: Final = (
     "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer><title>firmenname-check</title>"
@@ -65,7 +66,8 @@ class TerminalPrinter:
             return
         for hit in result.hits[:self._max_hits]:
             detail = f"  ({hit.detail})" if hit.detail else ""
-            self._write(f"      {self._colored(hit.status, '•')} {hit.title}{detail}")
+            sound = f"  [{SOUND_ALIKE_MARK}]" if hit.sounds_alike else ""
+            self._write(f"      {self._colored(hit.status, '•')} {hit.title}{sound}{detail}")
         hidden = len(result.hits) - self._max_hits
         if hidden > 0:
             self._write(f"      … {hidden} weitere")
@@ -134,9 +136,14 @@ def _html_result(result: SourceResult) -> str:
             f"</b>: {html.escape(result.summary)}{link}")
     if result.lists_hits and result.hits:
         hits = "".join(f"<li style='color:{hit.status.css_color}'>{html.escape(hit.title)} "
-                       f"<small>{html.escape(hit.detail)}</small></li>" for hit in result.hits[:MAX_HTML_HITS])
+                       f"{_html_sound_mark(hit.sounds_alike)}<small>{html.escape(hit.detail)}</small></li>"
+                       for hit in result.hits[:MAX_HTML_HITS])
         item += f"<ul>{hits}</ul>"
     return item + "</li>"
+
+
+def _html_sound_mark(sounds_alike: bool) -> str:
+    return f"<em>[{SOUND_ALIKE_MARK}]</em> " if sounds_alike else ""
 
 
 def _html_link(url: str, label: str) -> str:

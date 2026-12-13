@@ -13,6 +13,7 @@ from firmennamecheck.registers import CommercialRegisterSource, SwissRegisterSou
 from firmennamecheck.source import Source
 from firmennamecheck.text import domain_labels, variant_labels
 from firmennamecheck.trademarks import TrademarkSource
+from firmennamecheck.variants import SpellingVariantSource
 
 
 @dataclass(frozen=True)
@@ -24,12 +25,14 @@ class CheckSettings:
         prefixes: Vorsilben für Domain-Varianten.
         suffixes: Nachsilben für Domain-Varianten.
         nice_classes: Eigene Nizza-Klassen; leer, wenn sie keine Rolle spielen.
+        check_spelling_variants: Ob ähnlich geschriebene Varianten im Markenregister gesucht werden.
     """
 
     tlds: tuple[str, ...]
     prefixes: tuple[str, ...] = ()
     suffixes: tuple[str, ...] = ()
     nice_classes: frozenset[int] = field(default_factory=frozenset)
+    check_spelling_variants: bool = False
 
 
 class NameChecker:
@@ -51,10 +54,13 @@ class NameChecker:
             settings: Domain-Endungen, Varianten und Nizza-Klassen.
 
         Returns:
-            Einen Prüfer für Marken, Handelsregister, Zefix, Domains, GitHub und App Store.
+            Einen Prüfer für Marken (auf Wunsch mit Schreibvarianten), Handelsregister, Zefix,
+            Domains, GitHub und App Store.
         """
-        sources: list[Source] = [
-            TrademarkSource(settings.nice_classes),
+        sources: list[Source] = [TrademarkSource(settings.nice_classes)]
+        if settings.check_spelling_variants:
+            sources.append(SpellingVariantSource())
+        sources += [
             CommercialRegisterSource(),
             SwissRegisterSource(),
             DomainSource("Domains", settings.tlds, domain_labels),
