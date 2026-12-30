@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="440" viewBox="0 0 1200 440" role="img" aria-labelledby="title desc">
+  <title id="title">firmenname-check</title>
+  <desc id="desc">Ist der Name für dein Unternehmen noch frei? Beispielausgabe für „Nordlicht Labs“: Marken ähnlich, Handelsregister und Zefix frei, Domains teils frei, GitHub vergeben, App Store frei.</desc>
+
+  <rect width="1200" height="440" rx="24" fill="#101513"/>
+
+  <g id="title-block" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+    <text x="64" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" letter-spacing="2" fill="#8f9a94">NAMENS-CHECK FÜR GRÜNDUNGEN · DE / CH</text>
+    <text x="62" y="172" font-size="62" font-weight="700" fill="#f2efe8" letter-spacing="-1">firmenname-check</text>
+    <text x="64" y="232" font-size="30" fill="#f2efe8">Ist der Name für dein</text>
+    <text x="64" y="272" font-size="30" fill="#f2efe8">Unternehmen noch frei?</text>
+
+    <g id="legend" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20">
+      <g transform="translate(64 316)">
+        <rect width="92" height="40" rx="20" fill="#6cc070" fill-opacity="0.14" stroke="#6cc070" stroke-opacity="0.5"/>
+        <text x="46" y="27" text-anchor="middle" fill="#6cc070">✓ frei</text>
+      </g>
+      <g transform="translate(168 316)">
+        <rect width="124" height="40" rx="20" fill="#e3a94b" fill-opacity="0.14" stroke="#e3a94b" stroke-opacity="0.5"/>
+        <text x="62" y="27" text-anchor="middle" fill="#e3a94b">~ prüfen</text>
+      </g>
+      <g transform="translate(304 316)">
+        <rect width="124" height="40" rx="20" fill="#e5655c" fill-opacity="0.14" stroke="#e5655c" stroke-opacity="0.5"/>
+        <text x="62" y="27" text-anchor="middle" fill="#e5655c">✗ belegt</text>
+      </g>
+      <g transform="translate(440 316)">
+        <rect width="152" height="40" rx="20" fill="#8f9a94" fill-opacity="0.14" stroke="#8f9a94" stroke-opacity="0.5"/>
+        <text x="76" y="27" text-anchor="middle" fill="#a9b3ad">? unbekannt</text>
+      </g>
+    </g>
+    <text x="64" y="396" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8f9a94">Python 3.12+ · keine Pakete · MIT</text>
+  </g>
+
+  <g id="terminal" transform="translate(616 48)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19">
+    <rect width="536" height="344" rx="16" fill="#171d1a" stroke="#26302b" stroke-width="2"/>
+    <text x="28" y="44" font-size="17" fill="#8f9a94">$ <tspan fill="#f2efe8">python3 firmenname-check.py "Nordlicht Labs"</tspan></text>
+    <text x="28" y="88" font-weight="700" fill="#e3a94b">■ Nordlicht Labs → PRÜFEN</text>
+
+    <g id="registers">
+      <text x="28" y="132" fill="#e3a94b">~</text><text x="56" y="132" fill="#f2efe8">Marken (DPMA)</text><text x="508" y="132" text-anchor="end" fill="#e3a94b">ähnlich</text>
+      <text x="28" y="166" fill="#6cc070">✓</text><text x="56" y="166" fill="#f2efe8">Handelsregister</text><text x="508" y="166" text-anchor="end" fill="#6cc070">frei</text>
+      <text x="28" y="200" fill="#6cc070">✓</text><text x="56" y="200" fill="#f2efe8">Zefix (CH)</text><text x="508" y="200" text-anchor="end" fill="#6cc070">frei</text>
+    </g>
+
+    <line x1="28" y1="222" x2="508" y2="222" stroke="#2f3a34" stroke-width="2" stroke-dasharray="4 6"/>
+
+    <g id="info">
+      <text x="28" y="254" fill="#e3a94b">~</text><text x="56" y="254" fill="#c9cfcb">Domains</text><text x="508" y="254" text-anchor="end" fill="#e3a94b">teils frei</text>
+      <text x="28" y="288" fill="#e5655c">✗</text><text x="56" y="288" fill="#c9cfcb">GitHub</text><text x="508" y="288" text-anchor="end" fill="#e5655c">vergeben</text>
+      <text x="28" y="322" fill="#6cc070">✓</text><text x="56" y="322" fill="#c9cfcb">App Store</text><text x="508" y="322" text-anchor="end" fill="#6cc070">frei</text>
+    </g>
+  </g>
+</svg>
